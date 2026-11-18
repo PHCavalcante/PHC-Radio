@@ -9,6 +9,17 @@ const defaultTheme: Theme = {
   colorScheme: "default",
 };
 
+function isTheme(value: unknown): value is Theme {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    (candidate.mode === "dark" || candidate.mode === "light") &&
+    ["default", "blue", "purple", "green", "red", "orange"].includes(
+      candidate.colorScheme as string
+    )
+  );
+}
+
 interface ThemeContextType {
   theme: Theme;
   setMode: (mode: ThemeMode) => void;
@@ -23,7 +34,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     try {
       const stored = localStorage.getItem(THEME_STORAGE_KEY);
       if (stored) {
-        return JSON.parse(stored);
+        const parsed: unknown = JSON.parse(stored);
+        if (isTheme(parsed)) return parsed;
       }
     } catch (error) {
       console.error("Error loading theme from localStorage:", error);
@@ -61,6 +73,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// The hook shares this module with ThemeProvider; keep the context private to this feature.
+// eslint-disable-next-line react-refresh/only-export-components
 export function useTheme() {
   const context = useContext(ThemeContext);
   if (context === undefined) {

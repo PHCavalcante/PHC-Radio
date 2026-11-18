@@ -19,6 +19,21 @@ interface Metadata {
   albumArt: string;
 }
 
+function parseStreamTitle(title: string): Metadata {
+  if (!title || /ADVERTISEMENT|PHC Radio/i.test(title)) {
+    return {
+      artist: "PHC",
+      title: "Connecting...",
+      albumArt: DEFAULT_ALBUM_ART,
+    };
+  }
+  const parts = title.split(" - ");
+  const artist = parts[0]?.trim() || "PHC";
+  const songName = parts.slice(1).join(" - ").trim() || title.trim();
+
+  return { artist, title: songName, albumArt: DEFAULT_ALBUM_ART };
+}
+
 function App() {
   const { theme } = useTheme();
   const { toasts, showToast, removeToast } = useToast();
@@ -41,6 +56,9 @@ function App() {
 
   const lastProcessedTitle = useRef("");
   const hasConnectedRef = useRef(false);
+  const connectionErrorShownRef = useRef(false);
+  const transitionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSongIdRef = useRef(0);
 
   useEffect(() => {
     document.documentElement.style.setProperty("--theme-bg", colors.background);
@@ -49,67 +67,19 @@ function App() {
   }, [colors]);
 
   const handleTogglePlay = useCallback(() => setIsPlaying((prev) => !prev), []);
+  const handlePlaybackFailure = useCallback(() => setIsPlaying(false), []);
   const handleToggleHistory = useCallback(
     () => setIsHistoryOpen((prev) => !prev),
     []
   );
 
-  const parseStreamTitle = (title: string): Metadata => {
-    if (
-      !title ||
-      title.includes("ADVERTISEMENT") ||
-      title.includes("PHC Radio")
-    ) {
-      return {
-        artist: "PHC",
-        title: "Connecting...",
-        albumArt: DEFAULT_ALBUM_ART,
-      };
-    }
-    const parts = title.split(" - ");
-    const artist = parts[0]?.trim() || "PHC";
-    const songName = parts.slice(1).join(" - ").trim() || title.trim();
-
-    return { artist, title: songName, albumArt: DEFAULT_ALBUM_ART };
-  };
-
-  const fetchAlbumArt = useCallback(
-    async (searchTerm: string, currentTitle: string) => {
-      try {
-        // Remove termos que atrapalham a busca (ex: "Official Video")
-        const cleanTerm = searchTerm.replace(/\(.*\)|\[.*\]/g, "").trim();
-        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(
-          cleanTerm
-        )}&entity=song&limit=1`;
-        const response = await fetch(url);
-        if (!response.ok) return;
-
-        const data = await response.json();
-        const track = data.results?.[0];
-        const albumArt =
-          track?.artworkUrl100?.replace("100x100", "600x600") ||
-          DEFAULT_ALBUM_ART;
-
-        setMetadata((prev) =>
-          prev.title === currentTitle ? { ...prev, albumArt } : prev
-        );
-        setSongHistory((prev) =>
-          prev.map((song) =>
-            song.title === currentTitle &&
-            (!song.albumArtUrl || song.albumArtUrl === DEFAULT_ALBUM_ART)
-              ? { ...song, albumArtUrl: albumArt }
-              : song
-          )
-        );
-      } catch (error) {
-        console.error("Error fetching album art:", error);
-      }
-    },
-    []
-  );
-
   const fetchSongDetails = useCallback(
-    async (searchTerm: string, currentTitle: string, currentArtist: string) => {
+    async (
+      searchTerm: string,
+      currentTitle: string,
+      currentArtist: string,
+      songId: number
+    ) => {
       try {
         const cleanTerm = searchTerm.replace(/\(.*\)|\[.*\]/g, "").trim();
         const url = `https://itunes.apple.com/search?term=${encodeURIComponent(
@@ -127,12 +97,19 @@ function App() {
           ? new Date(track.releaseDate).getFullYear()
           : undefined;
         const genre = track.primaryGenreName || track.genreName;
+        const albumArt = track.artworkUrl100?.replace("100x100", "600x600") || DEFAULT_ALBUM_ART;
 
+        setMetadata((prev) =>
+          prev.title === currentTitle && prev.artist === currentArtist
+            ? { ...prev, albumArt }
+            : prev
+        );
         setSongHistory((prev) =>
           prev.map((song) =>
-            song.title === currentTitle && song.artist === currentArtist
+            song.id === songId
               ? {
                   ...song,
+                  albumArtUrl: albumArt,
                   genre: genre || song.genre,
                   releaseYear: releaseDate || song.releaseYear,
                   albumName: track.collectionName || song.albumName,
@@ -155,11 +132,17 @@ function App() {
       if (!hasConnectedRef.current) {
         hasConnectedRef.current = true;
         showToast("Conectado com sucesso", "success", 2000);
+      } else if (connectionErrorShownRef.current) {
+        showToast("Conexão com a rádio restabelecida", "success", 2000);
       }
+      connectionErrorShownRef.current = false;
     };
 
     eventSource.onerror = () => {
-      showToast("Erro ao conectar com a rádio. Tentando novamente...", "error", 4000);
+      if (!connectionErrorShownRef.current) {
+        connectionErrorShownRef.current = true;
+        showToast("Erro ao conectar com a rádio. Tentando novamente...", "error", 4000);
+      }
     };
 
     eventSource.onmessage = (event) => {
@@ -169,6 +152,10 @@ function App() {
           data?.streamTitle &&
           data.streamTitle !== lastProcessedTitle.current
         ) {
+          lastProcessedTitle.current = data.streamTitle;
+          if (parseStreamTitle(data.streamTitle).title !== "Connecting...") {
+            setIsTransitioning(true);
+          }
           setStreamTitle(data.streamTitle);
         }
       } catch (error) {
@@ -180,16 +167,19 @@ function App() {
   }, [isPlaying, showToast]);
 
   useEffect(() => {
-    if (!streamTitle || streamTitle === lastProcessedTitle.current) return;
+    if (!streamTitle) return;
     const newMetadata = parseStreamTitle(streamTitle);
     if (newMetadata.title === "Connecting...") return;
 
-    setIsTransitioning(true);
-    setTimeout(() => {
+    if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
+    transitionTimeoutRef.current = setTimeout(() => {
       setMetadata(newMetadata);
-      lastProcessedTitle.current = streamTitle;
       setIsTransitioning(false);
+      transitionTimeoutRef.current = null;
     }, 200);
+
+    const songId = Math.max(Date.now(), lastSongIdRef.current + 1);
+    lastSongIdRef.current = songId;
 
     setSongHistory((prev) => {
       if (
@@ -200,7 +190,7 @@ function App() {
         return prev;
       }
       const newEntry: Song = {
-        id: Date.now(),
+        id: songId,
         title: newMetadata.title,
         artist: newMetadata.artist,
         albumArtUrl: DEFAULT_ALBUM_ART,
@@ -210,12 +200,14 @@ function App() {
     });
 
     const timeoutId = setTimeout(() => {
-      fetchAlbumArt(streamTitle, newMetadata.title);
-      fetchSongDetails(streamTitle, newMetadata.title, newMetadata.artist);
+      fetchSongDetails(streamTitle, newMetadata.title, newMetadata.artist, songId);
     }, ITUNES_DEBOUNCE_MS);
 
-    return () => clearTimeout(timeoutId);
-  }, [streamTitle, fetchAlbumArt, fetchSongDetails]);
+    return () => {
+      clearTimeout(timeoutId);
+      if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
+    };
+  }, [streamTitle, fetchSongDetails]);
 
   return (
     <main className="flex flex-col items-center min-h-screen p-3 sm:p-5 box-border gap-4 sm:gap-10 w-full relative overflow-visible">
@@ -239,6 +231,7 @@ function App() {
         metadata={metadata}
         isPlaying={isPlaying}
         onTogglePlay={handleTogglePlay}
+        onPlaybackFailure={handlePlaybackFailure}
         themeColors={colors}
         isExpanded={isPlayerExpanded}
         onExpandedChange={setIsPlayerExpanded}

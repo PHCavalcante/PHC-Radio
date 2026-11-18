@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlbumArt, SpotifyIcon } from "./icons";
 import type { ThemeColors } from "../types/theme";
 
@@ -21,6 +21,39 @@ interface HistoryProps {
 
 export function History({ songs, onClose, themeColors }: HistoryProps) {
   const [hoveredSongId, setHoveredSongId] = useState<number | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const previouslyFocused = document.activeElement;
+    closeButtonRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (!focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
+    };
+  }, [onClose]);
 
   const handleSpotifyClick = (
     e: React.MouseEvent,
@@ -35,33 +68,21 @@ export function History({ songs, onClose, themeColors }: HistoryProps) {
 
   const formatTimestamp = (timestamp?: number): string => {
     if (!timestamp) return "";
-    
-    const now = Date.now();
-    const diff = now - timestamp;
-    const minutes = Math.floor(diff / 60000);
-    const hours = Math.floor(diff / 3600000);
-    const days = Math.floor(diff / 86400000);
-
-    if (minutes < 1) return "Agora";
-    if (minutes < 60) return `Há ${minutes} min`;
-    if (hours < 24) return `Há ${hours} ${hours === 1 ? "hora" : "horas"}`;
-    if (days === 1) return "Ontem";
-    if (days < 7) return `Há ${days} dias`;
-    
-    const date = new Date(timestamp);
-    const today = new Date();
-    const isThisYear = date.getFullYear() === today.getFullYear();
-    
-    if (isThisYear) {
-      return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
-    }
-    
-    return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
+    return new Date(timestamp).toLocaleString("pt-BR", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   };
 
   return (
     <div
       className="fixed inset-0 flex justify-end animate-fadeIn"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="history-title"
       style={{
         backgroundColor: themeColors.mode === "dark" 
           ? "rgba(0, 0, 0, 0.7)" 
@@ -71,6 +92,7 @@ export function History({ songs, onClose, themeColors }: HistoryProps) {
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         className="w-full sm:max-w-md h-full flex flex-col animate-slideInRight"
         style={{
           backgroundColor: themeColors.backgroundSecondary,
@@ -83,12 +105,14 @@ export function History({ songs, onClose, themeColors }: HistoryProps) {
           style={{ borderColor: themeColors.border }}
         >
           <h2
+            id="history-title"
             className="text-lg sm:text-xl font-semibold"
             style={{ color: themeColors.text }}
           >
             Histórico de Músicas
           </h2>
           <button
+            ref={closeButtonRef}
             onClick={onClose}
             className="transition-colors w-8 h-8 rounded flex items-center justify-center text-2xl font-light"
             style={{
@@ -202,13 +226,12 @@ export function History({ songs, onClose, themeColors }: HistoryProps) {
                     )}
                   </div>
                 </div>
-                {hoveredSongId === song.id && (
                   <div className="relative group/spotify shrink-0">
                     <button
                       onClick={(e) =>
                         handleSpotifyClick(e, song.title, song.artist)
                       }
-                      className="p-1.5 sm:p-2 rounded-full transition-colors flex items-center justify-center"
+                      className="p-1.5 sm:p-2 rounded-full transition-colors flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
                       style={{
                         backgroundColor: "transparent",
                       }}
@@ -225,7 +248,7 @@ export function History({ songs, onClose, themeColors }: HistoryProps) {
                       <SpotifyIcon className="w-4 h-4 sm:w-5 sm:h-5 text-[#1DB954]" />
                     </button>
                     <div
-                      className="absolute right-full mr-2 top-1/2 -translate-y-1/2 whitespace-nowrap backdrop-blur-sm text-[10px] sm:text-xs px-2 py-1 rounded shadow-lg opacity-0 group-hover/spotify:opacity-100 transition-opacity duration-200 pointer-events-none z-50"
+                      className="absolute right-full mr-2 top-1/2 -translate-y-1/2 whitespace-nowrap backdrop-blur-sm text-[10px] sm:text-xs px-2 py-1 rounded shadow-lg opacity-0 group-hover/spotify:opacity-100 group-focus-within/spotify:opacity-100 transition-opacity duration-200 pointer-events-none z-50"
                       style={{
                         backgroundColor: themeColors.mode === "dark" 
                           ? "rgba(17, 24, 39, 0.95)" 
@@ -244,7 +267,6 @@ export function History({ songs, onClose, themeColors }: HistoryProps) {
                       ></div>
                     </div>
                   </div>
-                )}
               </div>
             ))
           )}

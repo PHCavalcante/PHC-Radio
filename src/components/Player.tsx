@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import { PlayIcon, PauseIcon, VolumeUpIcon, HistoryIcon } from "./icons";
 import type { ThemeColors } from "../types/theme";
 
@@ -9,6 +9,7 @@ interface PlayerProps {
   metadata: { artist: string; title: string; albumArt: string };
   isPlaying: boolean;
   onTogglePlay: () => void;
+  onPlaybackFailure: () => void;
   themeColors: ThemeColors;
   isExpanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
@@ -20,6 +21,7 @@ const Player: React.FC<PlayerProps> = ({
   metadata,
   isPlaying,
   onTogglePlay,
+  onPlaybackFailure,
   themeColors,
   isExpanded: externalIsExpanded,
   onExpandedChange,
@@ -46,13 +48,16 @@ const Player: React.FC<PlayerProps> = ({
   const analyserRef = useRef<AnalyserNode | null>(null);
   const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const dataArrayRef = useRef<Uint8Array | null>(null);
-  const animationFrameId = useRef<number | null>(null);
+  const playRequestIdRef = useRef(0);
 
-  const setupAudioContext = () => {
+  const setupAudioContext = useCallback(() => {
     if (audioRef.current && !audioContextRef.current) {
       try {
         const AudioContextClass =
-          window.AudioContext || (window as any).webkitAudioContext;
+          window.AudioContext ||
+          (window as Window & { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext;
+        if (!AudioContextClass) return;
         const audioContext = new AudioContextClass();
         const analyser = audioContext.createAnalyser();
         const source = audioContext.createMediaElementSource(audioRef.current);
@@ -69,9 +74,9 @@ const Player: React.FC<PlayerProps> = ({
         console.error("Error creating audio source:", error);
       }
     }
-  };
+  }, []);
 
-  const drawVisualizer = () => {
+  const drawVisualizer = useCallback(() => {
     if (
       !analyserRef.current ||
       !canvasRef.current ||
@@ -81,7 +86,8 @@ const Player: React.FC<PlayerProps> = ({
       return;
 
     const canvas = canvasRef.current;
-    const canvasCtx = canvas.getContext("2d")!;
+    const canvasCtx = canvas.getContext("2d");
+    if (!canvasCtx) return;
     const bufferLength = analyserRef.current.frequencyBinCount;
 
     analyserRef.current.getByteTimeDomainData(
@@ -99,23 +105,35 @@ const Player: React.FC<PlayerProps> = ({
     for (let i = 0; i < bufferLength; i++) {
       const v = dataArrayRef.current[i] / 128.0;
       const y = (v * canvas.height) / 2;
-      i === 0 ? canvasCtx.moveTo(x, y) : canvasCtx.lineTo(x, y);
+      if (i === 0) canvasCtx.moveTo(x, y);
+      else canvasCtx.lineTo(x, y);
       x += sliceWidth;
     }
 
     canvasCtx.lineTo(canvas.width, canvas.height / 2);
     canvasCtx.stroke();
-    animationFrameId.current = requestAnimationFrame(drawVisualizer);
-  };
+  }, [isPlaying, themeColors.visualizer]);
 
   useEffect(() => {
-    if (isPlaying && animationFrameId.current) {
-      cancelAnimationFrame(animationFrameId.current);
-      animationFrameId.current = requestAnimationFrame(drawVisualizer);
-    }
-  }, [themeColors.visualizer, isPlaying]);
+    if (!isPlaying) return;
+    let frameId: number;
+    const drawFrame = () => {
+      drawVisualizer();
+      frameId = requestAnimationFrame(drawFrame);
+    };
+    frameId = requestAnimationFrame(drawFrame);
+    return () => cancelAnimationFrame(frameId);
+  }, [drawVisualizer, isPlaying]);
 
   useEffect(() => {
+    let restartTimer: ReturnType<typeof setTimeout> | undefined;
+    const playRequestId = ++playRequestIdRef.current;
+    const startPlayback = () => {
+      audioRef.current?.play().catch(() => {
+        if (playRequestIdRef.current === playRequestId) onPlaybackFailure();
+      });
+    };
+
     if (isPlaying) {
       setupAudioContext();
       if (audioContextRef.current?.state === "suspended") {
@@ -129,27 +147,22 @@ const Player: React.FC<PlayerProps> = ({
         audioRef.current.load();
         audioRef.current.volume = currentVolume;
         wasPausedRef.current = false;
-        setTimeout(() => {
-          audioRef.current?.play().catch(() => onTogglePlay());
-        }, 100);
+        restartTimer = setTimeout(startPlayback, 100);
       } else {
-        audioRef.current?.play().catch(() => onTogglePlay());
+        startPlayback();
       }
       
-      animationFrameId.current = requestAnimationFrame(drawVisualizer);
     } else {
       if (audioRef.current && !audioRef.current.paused) {
         wasPausedRef.current = true;
       }
       audioRef.current?.pause();
-      if (animationFrameId.current)
-        cancelAnimationFrame(animationFrameId.current);
     }
     return () => {
-      if (animationFrameId.current)
-        cancelAnimationFrame(animationFrameId.current);
+      if (restartTimer) clearTimeout(restartTimer);
+      playRequestIdRef.current += 1;
     };
-  }, [isPlaying, onTogglePlay]);
+  }, [isPlaying, onPlaybackFailure, setupAudioContext]);
 
   // Handle Resize
   useEffect(() => {
@@ -352,6 +365,7 @@ const Player: React.FC<PlayerProps> = ({
                 </div>
               ) : (
                 <button
+                  aria-label={isPlaying ? "Pausar" : "Reproduzir"}
                   onClick={(e) => {
                     e.stopPropagation();
                     onTogglePlay();
@@ -389,6 +403,7 @@ const Player: React.FC<PlayerProps> = ({
               )}
               {!isExpanded && (
                 <button
+                  aria-label="Abrir histórico"
                   onClick={onToggleHistory}
                   className="transition-colors p-1.5 sm:p-2 rounded"
                   style={{ color: themeColors.text }}
