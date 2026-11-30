@@ -1,0 +1,4 @@
+Lançamento inicial do PHC Radio para Android.
+- Transmissão ao vivo com reprodução em segundo plano e controles na tela de bloqueio.
+- Informações da faixa atual, capa e histórico recente.
+- Interface em português e inglês.

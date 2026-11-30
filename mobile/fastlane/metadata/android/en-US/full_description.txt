@@ -1,0 +1,10 @@
+PHC Radio brings the live station to your Android device.
+
+Features:
+• Listen to the live stream
+• Keep listening in the background, with lock-screen controls
+• See the current track, artwork and recent listening history
+• Search for tracks on Spotify
+• Portuguese and English interface
+
+The app streams audio and track metadata from PHC Radio's Zeno.fm endpoints. Track artwork is optionally looked up through Apple's iTunes Search API. Spotify links open an external search page; Spotify is not required.

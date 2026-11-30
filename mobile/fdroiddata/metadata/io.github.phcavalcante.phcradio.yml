@@ -1,0 +1,46 @@
+AntiFeatures:
+  NonFreeNet:
+    en-US: The live stream and track metadata use PHC Radio's hosted Zeno.fm 
+      services. Artwork is optionally fetched from Apple's iTunes Search API.
+  NonFreeAdd:
+    en-US: The app offers optional Spotify search links. Spotify is not required
+      to use the app.
+Categories:
+  - Radio
+License: MIT
+AuthorName: PHC Radio contributors
+WebSite: https://github.com/PHCavalcante/PHC-Radio
+SourceCode: https://github.com/PHCavalcante/PHC-Radio
+IssueTracker: https://github.com/PHCavalcante/PHC-Radio/issues
+Changelog: https://github.com/PHCavalcante/PHC-Radio/releases
+
+Summary: Listen to PHC Radio live on Android
+Description: |-
+  Listen to PHC Radio live on your Android device.
+
+  Features:
+  * Live radio streaming
+  * Background playback and lock-screen controls
+  * Current track details, artwork and recent track history
+  * Portuguese and English interface
+
+  The stream and track metadata are provided by PHC Radio's hosted Zeno.fm endpoints. Track artwork is optionally looked up through Apple's iTunes Search API. Spotify search links are optional and open externally; Spotify is not required.
+
+RepoType: git
+Repo: https://github.com/PHCavalcante/PHC-Radio.git
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 1
+    commit: e735ff06501180f40a0e844f0e641845b0a7522c
+    subdir: mobile/android/app
+    init: cd ../.. && npm ci
+    gradle:
+      - yes
+    gradleprops:
+      - reactNativeArchitectures=armeabi-v7a,arm64-v8a
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.0.0
+CurrentVersionCode: 1

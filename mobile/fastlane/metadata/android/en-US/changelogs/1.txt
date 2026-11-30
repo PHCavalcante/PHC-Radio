@@ -1,0 +1,4 @@
+Initial release of PHC Radio for Android.
+- Live streaming with background playback and lock-screen controls.
+- Current track details, artwork and recent track history.
+- English and Portuguese interface.

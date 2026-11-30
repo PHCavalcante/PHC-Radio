@@ -1,0 +1,10 @@
+Ouça a PHC Radio ao vivo no seu dispositivo Android.
+
+Recursos:
+• Reprodução da transmissão ao vivo
+• Reprodução em segundo plano e controles na tela de bloqueio
+• Faixa atual, capa e histórico recente
+• Busca de músicas no Spotify
+• Interface em português e inglês
+
+O app recebe o áudio e os metadados musicais pelos endpoints da PHC Radio hospedados na Zeno.fm. As capas são consultadas opcionalmente na API de busca do iTunes, da Apple. Os links do Spotify abrem uma busca externa; não é necessário ter o Spotify instalado.
